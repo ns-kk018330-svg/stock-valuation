@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; connect-src https://docs.google.com https://*.googleusercontent.com">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; connect-src https://jedmhrzfqrsiaukcbhko.supabase.co https://docs.google.com https://*.googleusercontent.com">
 <title>株式評価（SMBC日興・三菱UFJモルガン・スタンレー）</title>
 <style>
 :root{--bg:#f6f6f4;--card:#fff;--ink:#1c1c1a;--sub:#62625d;--line:#e2e2dd;--main:#2a78d6;--gain:#006300;--loss:#c02a2a;--warn:#fff4d6}
@@ -46,7 +46,7 @@ textarea{width:100%}
   <button id="csv">CSV出力</button>
   <button id="print">印刷</button>
 </div>
-<p class="sub">最初に表示される銘柄の株数と取得単価は、架空のサンプル値です（最初の株価は2026年12月18日の終値）。</p>
+<p class="sub">保有銘柄の株数と取得単価は架空のサンプル値です。画面で数字を変えても保存されません。</p>
 <div id="alert" role="status" hidden></div>
 
 <section>
@@ -94,7 +94,7 @@ textarea{width:100%}
     <button id="import">一覧に追加</button>
   </details>
 </section>
-<p class="sub">データはこのブラウザ内にのみ保存されます。「CSV出力」で控えを残してください。CSVは「金融資産管理」の「CSV取込」でそのまま読み込めます。円建ての国内株が対象です。</p>
+<p class="sub">「CSV出力」で控えを残せます。CSVは「金融資産管理」の「CSV取込」でそのまま読み込めます。円建ての国内株が対象です。</p>
 </main>
 <script>
 "use strict";
@@ -126,7 +126,7 @@ let data = {date: "2026-12-18", rows: [{broker: BROKERS[0], code:"4612", name:"�
   {broker: BROKERS[1], code:"1925", name:"大和ハウス工業", qty:"1000", cost:"500", price:"2291.5"},
   {broker: BROKERS[1], code:"7337", name:"ひろぎんホールディングス", qty:"1000", cost:"500", price:"1927.5"}]}, notice = "", broken = false;
 try {
-  const s = localStorage.getItem(KEY);
+  const s = null;
   if (s) { const d = JSON.parse(s); if (!Array.isArray(d.rows)) throw 0; if (d.rows.some(r => r.code || r.name || r.qty || r.cost || r.price)) data = d; }   // 空の保存内容はサンプル表示に戻す
 } catch { broken = true; notice = "保存データを読み込めませんでした。元のデータは上書きしません。"; }
 function save(){
@@ -316,7 +316,80 @@ $("saveSheet").onclick = () => {
 };
 $("sheet").value = sheetUrl();
 render();
-if (sheetUrl()) fetchPrices();
+// 株価の自動取得は共有データの読み込み後に行う
+</script>
+<section class="noprint">
+  <h2>掲示板（コメント）</h2>
+  <p class="sub">投稿はこのページを開ける全員に公開されます。個人情報や社外秘は書かないでください。</p>
+  <form id="cform">
+    <div class="row"><input id="cname" maxlength="30" placeholder="名前（空欄は「名無し」）" aria-label="名前"></div>
+    <textarea id="cbody" rows="3" maxlength="2000" placeholder="コメント" aria-label="コメント" required></textarea>
+    <button class="primary" id="csend">投稿する</button>
+  </form>
+  <p id="cstatus" class="sub" role="status">読み込んでいます…</p>
+  <div id="clist"></div>
+</section>
+<script>
+"use strict";
+// 保有データとコメントは Supabase から読み込む。下のキーは公開用（publishable）で、権限は RLS で制限している
+(() => {
+  const API = "https://jedmhrzfqrsiaukcbhko.supabase.co/rest/v1/";
+  const APIKEY = "sb_publishable_PLETX4WuR_cCog9-u4CBaQ_XNkzHQpc";
+  async function api(path, options = {}) {
+    const res = await fetch(API + path, {...options, cache: "no-store",
+      headers: {apikey: APIKEY, "Content-Type": "application/json", ...options.headers}});
+    if (!res.ok) throw new Error("HTTP " + res.status);
+    return res;
+  }
+  // 画面上で変えた数字は保存しない（開き直すと共有データに戻る）
+  save = () => {};
+
+  async function loadHoldings() {
+    try {
+      const rows = await (await api("holdings?select=*&order=id")).json();
+      data = {date: rows.map(r => r.price_date).sort().at(-1) || today(), rows: rows.map(r => ({
+        broker: r.broker, code: r.code, name: r.name, qty: String(r.qty),
+        cost: r.cost === null ? "" : String(r.cost), price: String(r.price)}))};
+      notice = "";
+    } catch (e) {
+      data = {date: today(), rows: []};
+      notice = "共有データを読み込めませんでした。ページを再読み込みしてください。";
+    }
+    render();
+    if (sheetUrl()) fetchPrices();
+  }
+
+  let last = "";
+  async function loadComments() {
+    try {
+      const rows = await (await api("stock_comments?select=*&order=created_at.desc&limit=200")).json();
+      $("cstatus").textContent = rows.length ? "" : "まだコメントがありません。";
+      const text = JSON.stringify(rows);
+      if (text === last) return;
+      last = text;
+      $("clist").innerHTML = rows.map(r => `<div style="border-top:1px solid var(--line);padding:8px 0">
+        <div class="sub"><b>${h(r.name)}</b>　${h(new Date(r.created_at).toLocaleString("ja-JP"))}</div>
+        <div style="white-space:pre-wrap;overflow-wrap:anywhere">${h(r.body)}</div></div>`).join("");
+    } catch (e) { last = ""; $("clist").innerHTML = ""; $("cstatus").textContent = "コメントを読み込めませんでした。"; }
+  }
+  $("cform").onsubmit = async ev => {
+    ev.preventDefault();
+    const body = $("cbody").value.trim();
+    if (!body) return;
+    $("csend").disabled = true;
+    try {
+      await api("stock_comments", {method: "POST", headers: {Prefer: "return=minimal"},
+        body: JSON.stringify({name: $("cname").value.trim() || "名無し", body})});
+      $("cbody").value = "";
+      await loadComments();
+    } catch (e) { $("cstatus").textContent = "投稿できませんでした。少し待ってからもう一度お試しください。"; }
+    $("csend").disabled = false;
+  };
+
+  loadHoldings();
+  loadComments();
+  setInterval(() => { if (!document.hidden) loadComments(); }, 15000);
+})();
 </script>
 </body>
 </html>
