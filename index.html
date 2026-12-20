@@ -45,6 +45,7 @@ textarea{width:100%}
   <button id="csv">CSV出力</button>
   <button id="print">印刷</button>
 </div>
+<p class="sub">最初に表示される銘柄の株数と取得単価は、架空のサンプル値です（株価は2026年12月18日の終値）。</p>
 <div id="alert" role="status" hidden></div>
 
 <section>
@@ -108,7 +109,10 @@ function calc(r){
   return {book, value, gain: c === null ? null : value - book};   // 取得単価が空欄でも時価は計算する
 }
 
-let data = {date: today(), rows: []}, notice = "", broken = false;
+// 保存データがないときの初期表示（株価は2026/12/18の終値）
+let data = {date: "2026-12-18", rows: [{broker: BROKERS[0], code:"4612", name:"日本ペイントホールディングス", qty:"1000", cost:"500", price:"1485"},
+  {broker: BROKERS[1], code:"1925", name:"大和ハウス工業", qty:"1000", cost:"500", price:"2291.5"},
+  {broker: BROKERS[1], code:"7337", name:"ひろぎんホールディングス", qty:"1000", cost:"500", price:"1927.5"}]}, notice = "", broken = false;
 try {
   const s = localStorage.getItem(KEY);
   if (s) { const d = JSON.parse(s); if (!Array.isArray(d.rows)) throw 0; data = d; }
