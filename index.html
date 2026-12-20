@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; connect-src https://docs.google.com https://*.googleusercontent.com">
 <title>株式評価（SMBC日興・三菱UFJモルガン・スタンレー）</title>
 <style>
 :root{--bg:#f6f6f4;--card:#fff;--ink:#1c1c1a;--sub:#62625d;--line:#e2e2dd;--main:#2a78d6;--gain:#006300;--loss:#c02a2a;--warn:#fff4d6}
@@ -41,11 +41,12 @@ textarea{width:100%}
 <h1>株式評価（SMBC日興・三菱UFJモルガン・スタンレー）</h1>
 <div class="row">
   <label>株価の日付 <input type="date" id="date"></label>
-  <button class="primary" id="add">＋ 行を追加</button>
+  <button class="primary" id="fetch">株価を自動取得</button>
+  <button id="add">＋ 行を追加</button>
   <button id="csv">CSV出力</button>
   <button id="print">印刷</button>
 </div>
-<p class="sub">最初に表示される銘柄の株数と取得単価は、架空のサンプル値です（株価は2026年12月18日の終値）。</p>
+<p class="sub">最初に表示される銘柄の株数と取得単価は、架空のサンプル値です（最初の株価は2026年12月18日の終値）。</p>
 <div id="alert" role="status" hidden></div>
 
 <section>
@@ -71,6 +72,17 @@ textarea{width:100%}
     <svg id="pie" viewBox="-102 -102 204 204" width="240" height="240" role="img" aria-label="銘柄別の時価構成の円グラフ"></svg>
     <div class="scroll"><table style="width:auto"><tbody id="legend"></tbody></table></div>
   </div>
+</section>
+
+<section class="noprint">
+  <details id="setting">
+    <summary>株価の自動取得の設定（Googleスプレッドシート）</summary>
+    <p class="sub">1行目に「コード」「株価」「日時」の見出しを入れ、2行目から銘柄を並べます。B列とC列には次の式を入れて、下の行へコピーします。<br>
+    <code>=GOOGLEFINANCE("TYO:"&amp;A2,"price")</code><br>
+    <code>=GOOGLEFINANCE("TYO:"&amp;A2,"tradetime")</code><br>
+    「ファイル」→「共有」→「ウェブに公開」で形式をCSVにして公開し、表示されたURLを貼り付けます。公開したシートは誰でも見られるので、株数や取得単価は入れないでください。株価は最大20分ほど遅れることがあります。</p>
+    <div class="row"><input id="sheet" type="url" size="60" placeholder="https://docs.google.com/spreadsheets/d/e/…/pub?output=csv" aria-label="公開したCSVのURL"><button id="saveSheet">保存して取得</button></div>
+  </details>
 </section>
 
 <section class="noprint">
@@ -249,7 +261,62 @@ $("csv").onclick = () => {
   a.download = `株式評価_${data.date}.csv`; a.click();
   setTimeout(() => URL.revokeObjectURL(a.href), 1000);
 };
+/* 株価の自動取得：公開したスプレッドシート（コード,株価,日時）を読み込む */
+const DEFAULT_SHEET = "";   // 全員で同じシートを使う場合は、ここにURLを入れる
+const SHEET_KEY = "company-stocks-sheet";
+function csvRows(text){
+  return text.replace(/^\uFEFF/, "").split(/\r?\n/).filter(l => l.trim()).map(line =>
+    [...line.matchAll(/("(?:[^"]|"")*"|[^,]*)(,|$)/g)].map(m => m[1].replace(/^"|"$/g, "").replace(/""/g, '"')));
+}
+function applyPrices(text){
+  const [head, ...body] = csvRows(text);
+  const ci = head.indexOf("コード"), pi = head.indexOf("株価"), di = head.indexOf("日時");
+  if (ci < 0 || pi < 0) throw new Error("見出しに「コード」「株価」がありません");
+  const prices = new Map(), dates = [];
+  for (const r of body) {
+    const p = num(r[pi]);
+    if (!code(r[ci]) || !(p > 0)) continue;   // #N/A などは使わない
+    prices.set(code(r[ci]), p);
+    const d = String(r[di] ?? ""), ymd = d.match(/(\d{4})\/(\d{1,2})\/(\d{1,2})/), mdy = d.match(/(\d{1,2})\/(\d{1,2})\/(\d{4})/);
+    const [y, m, day] = ymd ? ymd.slice(1) : mdy ? [mdy[3], mdy[1], mdy[2]] : [];
+    if (y) dates.push(`${y}-${m.padStart(2,"0")}-${day.padStart(2,"0")}`);
+  }
+  if (!prices.size) throw new Error("読み込める株価がありません");
+  let updated = 0; const missing = [];
+  for (const r of data.rows) {
+    const p = prices.get(code(r.code));
+    if (p === undefined) missing.push(r.name || r.code || "（名称未入力）");
+    else { r.price = String(p); updated++; }
+  }
+  // 全行を更新できたときだけ日付を進める
+  if (dates.length && !missing.length) data.date = dates.sort().at(-1);
+  return {updated, missing};
+}
+const sheetUrl = () => { try { return localStorage.getItem(SHEET_KEY) || DEFAULT_SHEET; } catch { return DEFAULT_SHEET; } };
+async function fetchPrices(){
+  const url = sheetUrl();
+  if (!url) { notice = "先に「株価の自動取得の設定」でURLを登録してください。"; $("setting").open = true; return render(); }
+  try {
+    const res = await fetch(url, {cache:"no-store"});
+    if (!res.ok) throw new Error("HTTP " + res.status);
+    const {updated, missing} = applyPrices(await res.text());
+    notice = `${updated}行の株価を更新しました。` + (missing.length ? `\nシートに株価がないため更新していません: ${missing.join("、")}` : "");
+    save();
+  } catch (e) { notice = "株価を取得できませんでした（前の株価のままです）: " + e.message; }
+  render();
+}
+$("fetch").onclick = fetchPrices;
+$("saveSheet").onclick = () => {
+  const url = $("sheet").value.trim();
+  if (url && !(url.startsWith("https://docs.google.com/spreadsheets/") && url.includes("output=csv"))) {
+    notice = "「ウェブに公開」で形式をCSVにしたURLを貼り付けてください。"; return render();
+  }
+  try { localStorage.setItem(SHEET_KEY, url); } catch { notice = "このブラウザにURLを保存できません。"; return render(); }
+  fetchPrices();
+};
+$("sheet").value = sheetUrl();
 render();
+if (sheetUrl()) fetchPrices();
 </script>
 </body>
 </html>
