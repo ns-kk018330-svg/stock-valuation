@@ -1,0 +1,251 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'">
+<title>株式評価（SMBC日興・三菱UFJモルガン・スタンレー）</title>
+<style>
+:root{--bg:#f6f6f4;--card:#fff;--ink:#1c1c1a;--sub:#62625d;--line:#e2e2dd;--main:#2a78d6;--gain:#006300;--loss:#c02a2a;--warn:#fff4d6}
+@media (prefers-color-scheme:dark){:root{--bg:#121211;--card:#1a1a19;--ink:#f2f2ee;--sub:#a8a8a0;--line:#33332f;--main:#3987e5;--gain:#4cc24c;--loss:#ff7b72;--warn:#3a3014}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:14px/1.5 "Yu Gothic UI","Meiryo",system-ui,sans-serif}
+main{max-width:1200px;margin:0 auto;padding:16px}
+h1{font-size:19px;margin:0 0 10px}h2{font-size:15px;margin:0 0 8px}
+section{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:14px;margin-top:12px}
+button,input,select,textarea{font:inherit;color:var(--ink);background:var(--card);border:1px solid var(--line);border-radius:6px;padding:4px 8px}
+button{cursor:pointer}button.primary{background:var(--main);border-color:var(--main);color:#fff}
+.row{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.scroll{overflow-x:auto}
+table{width:100%;border-collapse:collapse;white-space:nowrap}
+th,td{padding:5px 6px;border-bottom:1px solid var(--line);text-align:left}
+th{color:var(--sub)}.n{text-align:right;font-variant-numeric:tabular-nums}
+td input{width:100%}td input.n{min-width:90px}
+.gain{color:var(--gain)}.loss{color:var(--loss)}.sub{color:var(--sub)}
+tfoot td{font-weight:700}
+#alert{background:var(--warn);border-radius:8px;padding:8px 12px;margin-top:10px;white-space:pre-line}
+[hidden]{display:none!important}
+textarea{width:100%}
+:root{--c1:#257de0;--c2:#f47230;--c3:#00b894;--c4:#f2a600;--c5:#ee7fac;--c6:#008a17;--c7:#6a4ce2;--c8:#ec4647;--other:#9a9a92}
+@media (prefers-color-scheme:dark){:root{--c1:#338ced;--c2:#e76624;--c3:#00a888;--c4:#d28e05;--c5:#e24d8b;--c6:#0aac23;--c7:#9887ef;--c8:#eb6263;--other:#77776f}}
+#legend td:first-child{white-space:normal}
+#pie{max-width:100%;height:auto;-webkit-print-color-adjust:exact;print-color-adjust:exact}
+#pie path,#pie circle{stroke:var(--card);stroke-width:2}
+#pie path:hover{filter:brightness(1.15)}
+.key{display:inline-block;width:12px;height:12px;border-radius:3px;margin-right:8px;-webkit-print-color-adjust:exact;print-color-adjust:exact}
+@media print{button,details,.noprint{display:none!important}body{background:#fff}td input,td select{border:0;padding:0;appearance:none}}
+</style>
+</head>
+<body>
+<main>
+<h1>株式評価（SMBC日興・三菱UFJモルガン・スタンレー）</h1>
+<div class="row">
+  <label>株価の日付 <input type="date" id="date"></label>
+  <button class="primary" id="add">＋ 行を追加</button>
+  <button id="csv">CSV出力</button>
+  <button id="print">印刷</button>
+</div>
+<div id="alert" role="status" hidden></div>
+
+<section>
+  <h2>会社別の合計</h2>
+  <div class="scroll"><table>
+    <thead><tr><th>証券会社</th><th class="n">取得金額(円)</th><th class="n">時価(円)</th><th class="n">評価損益(円)</th><th class="n">損益率</th></tr></thead>
+    <tbody id="sum"></tbody><tfoot id="total"></tfoot>
+  </table></div>
+</section>
+
+<section>
+  <h2>保有銘柄</h2>
+  <p class="sub noprint">現在値を入力すると自動で計算します。同じ証券コードの行は、現在値がまとめて変わります。</p>
+  <div class="scroll"><table>
+    <thead><tr><th>証券会社</th><th>コード</th><th>銘柄名</th><th class="n">株数</th><th class="n">取得単価</th><th class="n">現在値</th><th class="n">時価(円)</th><th class="n">評価損益(円)</th><th class="noprint"></th></tr></thead>
+    <tbody id="rows"></tbody>
+  </table></div>
+</section>
+
+<section>
+  <h2>ポートフォリオ（時価の銘柄構成）</h2>
+  <div class="row" style="gap:28px">
+    <svg id="pie" viewBox="-102 -102 204 204" width="240" height="240" role="img" aria-label="銘柄別の時価構成の円グラフ"></svg>
+    <div class="scroll"><table style="width:auto"><tbody id="legend"></tbody></table></div>
+  </div>
+</section>
+
+<section class="noprint">
+  <details>
+    <summary>Excelからまとめて貼り付ける</summary>
+    <p class="sub">Excelで次の順に並べた列を選んでコピーし、下に貼り付けてください（見出し行はあってもなくても構いません）。<br>
+    <b>証券会社 ／ コード ／ 銘柄名 ／ 株数 ／ 取得単価 ／ 現在値（空欄可）</b><br>証券会社は「SMBC」または「モルガン」を含んでいれば判別します。</p>
+    <textarea id="paste" rows="6" aria-label="貼り付け欄"></textarea>
+    <button id="import">一覧に追加</button>
+  </details>
+</section>
+<p class="sub">データはこのブラウザ内にのみ保存されます。「CSV出力」で控えを残してください。CSVは「金融資産管理」の「CSV取込」でそのまま読み込めます。円建ての国内株が対象です。</p>
+</main>
+<script>
+"use strict";
+const BROKERS = ["SMBC日興証券","三菱UFJモルガン・スタンレー証券"];
+const KEY = "company-stocks-v1";
+const $ = id => document.getElementById(id);
+const today = () => new Date(Date.now() - new Date().getTimezoneOffset()*60000).toISOString().slice(0,10);
+const h = s => String(s).replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const fmt = n => n.toLocaleString("ja-JP");
+const signed = n => `<span class="${n > 0 ? "gain" : n < 0 ? "loss" : ""}">${n > 0 ? "+" : n < 0 ? "−" : "±"}${fmt(Math.abs(n))}</span>`;
+// 全角数字・カンマ・円記号を許容。空欄や数値でないものは null
+function num(v){
+  const s = String(v ?? "").normalize("NFKC").replace(/[,\s¥円株]/g, "");
+  if (s === "") return null;
+  const n = Number(s);
+  return Number.isFinite(n) && n >= 0 ? n : null;
+}
+const code = v => String(v ?? "").normalize("NFKC").trim().toUpperCase();
+function calc(r){
+  const q = num(r.qty), c = num(r.cost), p = num(r.price);
+  if (q === null || p === null) return null;
+  const yen = x => Math.round(Number(x.toPrecision(15)));
+  const value = yen(q*p), book = c === null ? null : yen(q*c);
+  return {book, value, gain: c === null ? null : value - book};   // 取得単価が空欄でも時価は計算する
+}
+
+let data = {date: today(), rows: []}, notice = "", broken = false;
+try {
+  const s = localStorage.getItem(KEY);
+  if (s) { const d = JSON.parse(s); if (!Array.isArray(d.rows)) throw 0; data = d; }
+} catch { broken = true; notice = "保存データを読み込めませんでした。元のデータは上書きしません。"; }
+function save(){
+  if (broken) return;
+  try { localStorage.setItem(KEY, JSON.stringify(data)); }
+  catch { notice = "このブラウザに保存できません。「CSV出力」で控えを残してください。"; }
+}
+const blank = () => ({broker: BROKERS[0], code:"", name:"", qty:"", cost:"", price:""});
+
+function render(){
+  $("date").value = data.date;
+  const inp = (r, i, k, label, cls = "", size = 8) => `<input class="${cls}" size="${size}" data-i="${i}" data-k="${k}" value="${h(r[k])}" aria-label="${label}" ${cls ? 'inputmode="decimal"' : ""}>`;
+  $("rows").innerHTML = data.rows.length ? data.rows.map((r, i) => `<tr>
+    <td><select data-i="${i}" data-k="broker" aria-label="証券会社">${BROKERS.map(b => `<option${b === r.broker ? " selected" : ""}>${b}</option>`).join("")}</select></td>
+    <td>${inp(r,i,"code","コード","",5)}</td><td>${inp(r,i,"name","銘柄名","",14)}</td>
+    <td class="n">${inp(r,i,"qty","株数","n")}</td><td class="n">${inp(r,i,"cost","取得単価","n")}</td><td class="n">${inp(r,i,"price","現在値","n")}</td>
+    <td class="n" id="v${i}"></td><td class="n" id="g${i}"></td>
+    <td class="noprint"><button data-del="${i}">削除</button></td></tr>`).join("")
+    : '<tr><td colspan="9" class="sub">「行を追加」か、下の貼り付けで銘柄を登録してください。</td></tr>';
+  update();
+}
+// 入力中にフォーカスを失わないよう、計算結果だけを書き換える
+function update(){
+  const sums = BROKERS.map(() => ({book:0, value:0, gain:0}));
+  let skipped = 0;
+  data.rows.forEach((r, i) => {
+    const c = calc(r);
+    $("v"+i).textContent = c ? fmt(c.value) : "未入力";
+    $("g"+i).innerHTML = c && c.gain !== null ? signed(c.gain) : "—";
+    const s = sums[BROKERS.indexOf(r.broker)];
+    if (!c || !s) { skipped++; return; }
+    s.value += c.value;
+    if (c.gain === null) s.noCost = true; else { s.book += c.book; s.gain += c.gain; }
+  });
+  // 取得単価が欠けた行がある会社は、取得金額と損益を「—」にする
+  const line = (name, s) => `<tr><td>${name}</td><td class="n">${s.noCost ? "—" : fmt(s.book)}</td><td class="n">${fmt(s.value)}</td><td class="n">${s.noCost ? "—" : signed(s.gain)}</td><td class="n">${!s.noCost && s.book ? (s.gain/s.book*100).toFixed(1)+"%" : "—"}</td></tr>`;
+  $("sum").innerHTML = sums.map((s, i) => line(BROKERS[i], s)).join("");
+  $("total").innerHTML = line("合計", sums.reduce((a, s) => ({book:a.book+s.book, value:a.value+s.value, gain:a.gain+s.gain, noCost:a.noCost||s.noCost}), {book:0,value:0,gain:0}));
+  const msg = [notice, skipped ? `株数・現在値が未入力または不正な${skipped}行は、合計に含めていません。` : "",
+    data.rows.some(r => num(r.cost) === null) ? "取得単価を入力すると、評価損益も計算します。" : ""].filter(Boolean).join("\n");
+  $("alert").textContent = msg; $("alert").hidden = !msg;
+  drawPie();
+}
+// 同じ銘柄は2社分を合算。9銘柄以上は上位7銘柄と「その他」にまとめる
+function slices(){
+  const map = new Map();
+  for (const r of data.rows) {
+    const c = calc(r); if (!c || !(c.value > 0)) continue;
+    const key = code(r.code) || r.name.trim() || "（名称未入力）";
+    const s = map.get(key) || {name: r.name.trim() || key, value: 0};
+    s.value += c.value; map.set(key, s);
+  }
+  let list = [...map.values()];
+  if (list.length > 8) {
+    const top = new Set([...list].sort((a, b) => b.value - a.value).slice(0, 7));
+    const rest = list.filter(s => !top.has(s));
+    list = [...list.filter(s => top.has(s)), {name:`その他（${rest.length}銘柄）`, value: rest.reduce((a, s) => a + s.value, 0), other: true}];
+  }
+  return list.map((s, i) => ({...s, color: s.other ? "var(--other)" : `var(--c${i+1})`}));
+}
+function drawPie(){
+  const list = slices(), total = list.reduce((a, s) => a + s.value, 0);
+  const pt = f => `${(100*Math.sin(2*Math.PI*f)).toFixed(3)} ${(-100*Math.cos(2*Math.PI*f)).toFixed(3)}`;
+  let from = 0;
+  $("pie").innerHTML = list.map(s => {
+    const share = s.value / total, to = from + share;
+    const tip = `<title>${h(s.name)}: ${fmt(s.value)}円 (${(share*100).toFixed(1)}%)</title>`;
+    const shape = list.length === 1 ? `<circle r="100" style="fill:${s.color}">${tip}</circle>`
+      : `<path d="M0 0L${pt(from)}A100 100 0 ${share > .5 ? 1 : 0} 1 ${pt(to)}Z" style="fill:${s.color}">${tip}</path>`;
+    from = to; return shape;
+  }).join("");
+  $("legend").innerHTML = list.length ? list.map(s =>
+    `<tr><td><span class="key" style="background:${s.color}"></span>${h(s.name)}</td><td class="n">${fmt(s.value)}円</td><td class="n">${(s.value/total*100).toFixed(1)}%</td></tr>`).join("")
+    : '<tr><td class="sub">株数と現在値を入力すると表示されます。</td></tr>';
+}
+
+$("rows").addEventListener("input", e => {
+  const {i, k} = e.target.dataset; if (!k) return;
+  const row = data.rows[i]; row[k] = e.target.value; notice = "";
+  if (k === "price" && code(row.code)) data.rows.forEach((r, j) => {
+    if (r !== row && code(r.code) === code(row.code)) {
+      r.price = row.price;
+      $("rows").querySelector(`[data-i="${j}"][data-k="price"]`).value = row.price;
+    }
+  });
+  save(); update();
+});
+$("rows").addEventListener("click", e => {
+  const i = e.target.dataset.del; if (i === undefined) return;
+  if (confirm(`「${data.rows[i].name || data.rows[i].code || "この行"}」を削除しますか？`)) { data.rows.splice(Number(i), 1); save(); render(); }
+});
+$("add").onclick = () => { data.rows.push(blank()); notice = ""; save(); render(); };
+$("date").onchange = e => { data.date = e.target.value || today(); save(); render(); };
+$("print").onclick = () => print();
+
+function parsePaste(text){
+  const rows = [], errors = [];
+  text.split(/\r?\n/).forEach((line, n) => {
+    if (!line.trim()) return;
+    const c = line.split("\t").map(x => x.trim());
+    if (c[0] === "証券会社") return;
+    const b = c[0].normalize("NFKC").toUpperCase();
+    const broker = /SMBC|日興/.test(b) ? BROKERS[0] : /モルガン|MUFG|UFJ/.test(b) ? BROKERS[1] : null;
+    const [, cd = "", name = "", qty = "", cost = "", price = ""] = c;
+    if (!broker) errors.push(`${n+1}行目: 証券会社が判別できません`);
+    else if (!cd && !name) errors.push(`${n+1}行目: コードと銘柄名がありません`);
+    else if (num(qty) === null || num(cost) === null || (price && num(price) === null)) errors.push(`${n+1}行目: 株数・取得単価・現在値を確認してください`);
+    else rows.push({broker, code: code(cd), name, qty: String(num(qty)), cost: String(num(cost)), price: price ? String(num(price)) : ""});
+  });
+  return {rows, errors};
+}
+$("import").onclick = () => {
+  const {rows, errors} = parsePaste($("paste").value);
+  if (errors.length) notice = "取り込みを中止しました（何も変更していません）。\n" + errors.slice(0, 10).join("\n");
+  else { data.rows.push(...rows); notice = `${rows.length}行を追加しました。`; $("paste").value = ""; save(); }
+  render();
+};
+
+// 列は「金融資産管理」のCSVと同じ
+function toCSV(){
+  const esc = v => { let s = String(v ?? ""); if (/^[=+\-@]/.test(s)) s = "'" + s; return /[",\r\n]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s; };
+  const lines = ["区分,名称・銘柄,金融機関,通貨,数量・残高,取得単価・帳簿価額,現在単価・評価額,取得時レート,備考,証券コード,時価の基準日"];
+  for (const r of data.rows) if (calc(r) && calc(r).gain !== null)
+    lines.push(["株式", r.name || code(r.code), r.broker, "JPY", num(r.qty), num(r.cost), num(r.price), 1, "", code(r.code), data.date].map(esc).join(","));
+  return "\uFEFF" + lines.join("\r\n") + "\r\n";
+}
+$("csv").onclick = () => {
+  const n = data.rows.filter(r => !calc(r) || calc(r).gain === null).length;
+  if (n && !confirm(`未入力の${n}行はCSVに含まれません。出力しますか？`)) return;
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(new Blob([toCSV()], {type:"text/csv"}));
+  a.download = `株式評価_${data.date}.csv`; a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+};
+render();
+</script>
+</body>
+</html>
