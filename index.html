@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; connect-src https://jedmhrzfqrsiaukcbhko.supabase.co https://docs.google.com https://*.googleusercontent.com">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; connect-src https://oyrqegspgsouxcwwycdm.supabase.co https://docs.google.com https://*.googleusercontent.com">
 <title>株式評価（SMBC日興・三菱UFJモルガン・スタンレー）</title>
 <style>
 :root{--bg:#f6f6f4;--card:#fff;--ink:#1c1c1a;--sub:#62625d;--line:#e2e2dd;--main:#2a78d6;--gain:#006300;--loss:#c02a2a;--warn:#fff4d6}
@@ -333,8 +333,8 @@ render();
 "use strict";
 // 保有データとコメントは Supabase から読み込む。下のキーは公開用（publishable）で、権限は RLS で制限している
 (() => {
-  const API = "https://jedmhrzfqrsiaukcbhko.supabase.co/rest/v1/";
-  const APIKEY = "sb_publishable_PLETX4WuR_cCog9-u4CBaQ_XNkzHQpc";
+  const API = "https://oyrqegspgsouxcwwycdm.supabase.co/rest/v1/";
+  const APIKEY = "sb_publishable_gLQu60PNU1EGVjHC9giGdA_a0DS5fK7";
   async function api(path, options = {}) {
     const res = await fetch(API + path, {...options, cache: "no-store",
       headers: {apikey: APIKEY, "Content-Type": "application/json", ...options.headers}});
