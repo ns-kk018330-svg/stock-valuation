@@ -115,7 +115,7 @@ let data = {date: "2026-12-18", rows: [{broker: BROKERS[0], code:"4612", name:"�
   {broker: BROKERS[1], code:"7337", name:"ひろぎんホールディングス", qty:"1000", cost:"500", price:"1927.5"}]}, notice = "", broken = false;
 try {
   const s = localStorage.getItem(KEY);
-  if (s) { const d = JSON.parse(s); if (!Array.isArray(d.rows)) throw 0; data = d; }
+  if (s) { const d = JSON.parse(s); if (!Array.isArray(d.rows)) throw 0; if (d.rows.some(r => r.code || r.name || r.qty || r.cost || r.price)) data = d; }   // 空の保存内容はサンプル表示に戻す
 } catch { broken = true; notice = "保存データを読み込めませんでした。元のデータは上書きしません。"; }
 function save(){
   if (broken) return;
